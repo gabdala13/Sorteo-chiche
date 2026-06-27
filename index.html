@@ -719,7 +719,7 @@ function animateDraw(p, winner){
   $('winnerTag').style.display='none';
   sd.textContent = 'Mezclando ' + p.reduce((a,s)=>a+s.cupones,0).toLocaleString('es-AR') + ' cupones…';
 
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = false;   // la ruleta gira siempre, ignorando "reducir movimiento" del sistema
   if (reduce){ return reveal(); }
 
   // Armar la tira: muchos nombres al azar (ponderados) y el ganador casi al final
@@ -810,7 +810,7 @@ function animateDraw(p, winner){
 }
 
 function fiesta(grande){
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (false) return;
   const colors = ['#1CA02C','#37d44a','#ffffff','#ffd23f'];
   const end = Date.now() + (grande ? 4200 : 1800);
   (function frame(){
