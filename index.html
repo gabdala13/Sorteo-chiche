@@ -257,6 +257,21 @@ input:focus{border-color:var(--verde)}
 .panel-head h2{margin:0}
 footer{text-align:center;color:#5d6f60;font-size:.8rem;font-weight:700;padding:20px}
 
+/* Entrega directa + historial */
+.prize-row{flex-wrap:wrap}
+.btn-dir{background:none;border:1px solid var(--linea);color:var(--gris);border-radius:9px;font-weight:800;font-size:.72rem;padding:5px 9px;cursor:pointer}
+.btn-dir.on{background:#241e07;border-color:var(--amarillo);color:var(--amarillo)}
+.dir-box{flex-basis:100%}
+.dir-res{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.dir-res button{background:#101610;border:1px solid var(--linea);color:#fff;border-radius:9px;text-align:left;padding:7px 11px;font-weight:700;font-size:.85rem;cursor:pointer}
+.dir-res button:hover{border-color:var(--verde-glow)}
+.dir-ok{font-size:.85rem;font-weight:800;color:var(--amarillo)}
+select{width:100%;background:var(--panel2);border:1px solid var(--linea);border-radius:12px;color:#fff;font-family:inherit;font-weight:700;font-size:.95rem;padding:10px 12px;outline:none}
+.hist-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.test-chip{background:#241e07;color:var(--amarillo);border:1px solid var(--amarillo);border-radius:999px;padding:6px 14px;font-weight:800;font-size:.8rem;letter-spacing:1px}
+.ya{color:var(--amarillo);font-size:.72rem;font-weight:800}
+#winnerTag.directo{background:var(--amarillo);color:#3a2c00}
+
 /* Pantalla final */
 .final-banner{
   text-align:center;background:linear-gradient(180deg,#0e2012,#0a180d);
@@ -290,6 +305,7 @@ footer{text-align:center;color:#5d6f60;font-size:.8rem;font-weight:700;padding:2
   </div>
   <div style="display:flex;align-items:center;gap:12px">
     <button class="btn-mini hidden" id="btnBack">← Volver a configuración</button>
+    <div class="test-chip hidden" id="testChip">🧪 PRUEBA · no vale</div>
     <div class="live-chip"><span class="live-dot"></span> SOCIOS CLUB DON CHICHE</div>
   </div>
 </header>
@@ -334,8 +350,25 @@ footer{text-align:center;color:#5d6f60;font-size:.8rem;font-weight:700;padding:2
           <div class="hint">Socios con menos puntos quedan fuera de la urna.</div>
         </div>
         <div class="switch-row">
-          <span class="lbl">No repetir ganadores</span>
+          <span class="lbl">No repetir ganadores en el mismo sorteo</span>
           <label class="sw"><input type="checkbox" id="noRepeat" checked><span class="tr"></span></label>
+        </div>
+        <div>
+          <label>Ganadores de sorteos anteriores</label>
+          <select id="exclPrev">
+            <option value="all">No participan más (hasta que los borre)</option>
+            <option value="3">No participan si ganaron en los últimos 3 sorteos</option>
+            <option value="1">No participan si ganaron en el último sorteo</option>
+            <option value="0">Sí participan</option>
+          </select>
+          <div class="hint" id="exclHint"></div>
+        </div>
+        <div>
+          <div class="switch-row">
+            <span class="lbl">🧪 Modo prueba</span>
+            <label class="sw"><input type="checkbox" id="testMode"><span class="tr"></span></label>
+          </div>
+          <div class="hint">Para practicar: los ganadores no se guardan. Apagalo antes del vivo.</div>
         </div>
       </div>
     </section>
@@ -363,6 +396,23 @@ footer{text-align:center;color:#5d6f60;font-size:.8rem;font-weight:700;padding:2
           <tbody id="ptable"><tr><td colspan="4" style="text-align:center;color:var(--gris)">Sin datos todavía</td></tr></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="panel">
+      <h2>5 · Historial de ganadores</h2>
+      <div class="plist">
+        <table>
+          <thead><tr><th>Fecha</th><th>Ganador</th><th>Premio</th><th></th></tr></thead>
+          <tbody id="htable"></tbody>
+        </table>
+      </div>
+      <div class="hist-btns">
+        <button class="btn-mini" id="btnHistDown">⬇ Descargar Excel</button>
+        <button class="btn-mini" id="btnHistUp">⬆ Cargar historial</button>
+        <button class="btn-mini" id="btnHistClear">🗑 Borrar todo</button>
+      </div>
+      <input type="file" id="histFile" accept=".xlsx,.xls" style="display:none">
+      <div class="hint">Se guarda solo en este navegador. Para usarlo en otra computadora, descargalo acá y cargalo allá.</div>
     </section>
   </div>
 
@@ -421,6 +471,104 @@ let currentIdx = -1;             // índice del premio en juego (arranca por el 
 let rolling = false, lastWinner = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ================= AZAR =================
+   Generador criptográfico del navegador, sin sesgo. Entero entre 0 y n-1. */
+function azar(n){
+  const lim = Math.floor(4294967296 / n) * n, b = new Uint32Array(1);
+  do { crypto.getRandomValues(b); } while (b[0] >= lim);
+  return b[0] % n;
+}
+function mezclar(a){
+  for (let i=a.length-1; i>0; i--){ const j = azar(i+1); [a[i],a[j]] = [a[j],a[i]]; }
+  return a;
+}
+// Cada cupón es un número; se saca uno y gana su dueño.
+function elegirGanador(p){
+  let n = azar(p.reduce((a,s)=>a+s.cupones,0));
+  for (const s of p){ if (n < s.cupones) return s; n -= s.cupones; }
+}
+
+/* ================= HISTORIAL DE GANADORES ================= */
+const HKEY = 'donchiche_historial_ganadores';
+let historial = [], sorteoId = null;
+try{ historial = JSON.parse(localStorage.getItem(HKEY)) || []; }catch(e){}
+const clave = s => (s.tarjeta && s.tarjeta.length >= 4) ? 'T' + s.tarjeta : 'N' + s.nombre.toLowerCase();
+function guardarHist(){
+  try{ localStorage.setItem(HKEY, JSON.stringify(historial)); }
+  catch(e){ alert('No se pudo guardar el historial en este navegador. Descargalo en Excel antes de cerrar.'); }
+}
+function ahora(){
+  const d = new Date(), z = n => String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds());
+}
+const fechaCorta = f => f.slice(8,10)+'/'+f.slice(5,7)+'/'+f.slice(2,4);
+function anotarGanador(s, idx, directo){
+  if ($('testMode').checked) return;
+  historial.push({sorteo:sorteoId, fecha:ahora(), n:idx+1, premio:prizes[idx].name, nombre:s.nombre,
+    tarjeta:s.tarjeta, tipo: directo ? 'Entrega directa' : 'Sorteo'});
+  guardarHist();
+}
+// Socios que no participan por haber ganado en sorteos anteriores
+function excluidos(){
+  const v = $('exclPrev').value;
+  if (v === '0') return new Set();
+  let h = historial.filter(g => g.sorteo !== sorteoId);
+  if (v !== 'all'){
+    const ult = [...new Set(h.map(g=>g.sorteo))].sort().slice(-parseInt(v));
+    h = h.filter(g => ult.includes(g.sorteo));
+  }
+  return new Set(h.map(clave));
+}
+function renderHist(){
+  $('htable').innerHTML = historial.map((g,i) =>
+    '<tr><td>'+esc(fechaCorta(g.fecha))+'</td><td>'+esc(g.nombre)+'</td><td>'+esc(g.premio)+
+    (g.tipo==='Entrega directa'?' <span class="ya">directa</span>':'')+
+    '</td><td><button class="prize-del" onclick="delHist('+i+')" title="Quitar del historial">✕</button></td></tr>'
+  ).reverse().join('') || '<tr><td colspan="4" style="text-align:center;color:var(--gris)">Todavía no hay ganadores guardados</td></tr>';
+}
+function delHist(i){
+  if (!confirm('¿Quitar a ' + historial[i].nombre + ' del historial? Vuelve a participar.')) return;
+  historial.splice(i,1); guardarHist(); refreshSetup();
+}
+$('btnHistClear').onclick = () => {
+  if (historial.length && confirm('¿Borrar los ' + historial.length + ' ganadores guardados? No se puede deshacer.')){
+    historial = []; guardarHist(); refreshSetup();
+  }
+};
+$('btnHistDown').onclick = () => {
+  if (!historial.length){ alert('Todavía no hay ganadores guardados.'); return; }
+  const ws = XLSX.utils.json_to_sheet(historial.map(g => ({Sorteo:g.sorteo, Fecha:g.fecha, 'Premio Nro':g.n,
+    Premio:g.premio, Ganador:g.nombre, Tarjeta:g.tarjeta, Tipo:g.tipo})));
+  ws['!cols'] = [{wch:20},{wch:20},{wch:10},{wch:28},{wch:32},{wch:18},{wch:15}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Ganadores');
+  XLSX.writeFile(wb, 'Ganadores Club Don Chiche ' + ahora().slice(0,10) + '.xlsx');
+};
+$('btnHistUp').onclick = () => $('histFile').click();
+$('histFile').onchange = () => {
+  const f = $('histFile').files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    try{
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
+      if (!rows.length || !('Ganador' in rows[0]) || !('Sorteo' in rows[0])){ alert('Ese archivo no es un historial descargado de esta web.'); return; }
+      const id = g => g.sorteo + '|' + g.n + '|' + clave(g);
+      const ya = new Set(historial.map(id)); let nuevos = 0;
+      rows.forEach(x => {
+        const g = {sorteo:String(x.Sorteo), fecha:String(x.Fecha), n:Number(x['Premio Nro']), premio:String(x.Premio),
+          nombre:String(x.Ganador), tarjeta:String(x.Tarjeta), tipo:String(x.Tipo)};
+        if (g.nombre && !ya.has(id(g))){ historial.push(g); ya.add(id(g)); nuevos++; }
+      });
+      historial.sort((a,b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
+      guardarHist(); refreshSetup();
+      alert('Listo: ' + nuevos + ' ganadores agregados.');
+    }catch(err){ alert('No pude leer el historial: ' + err.message); }
+  };
+  r.readAsArrayBuffer(f);
+  $('histFile').value = '';
+};
 
 /* ================= CARGA EXCEL ================= */
 const drop = $('drop'), fi = $('fileInput');
@@ -488,6 +636,8 @@ const minPts = () => Math.max(0, parseFloat($('minPts').value)||0);
 $('ptsPerCoupon').oninput = () => setMode(mode);
 $('minPts').oninput = refreshSetup;
 $('noRepeat').onchange = refreshSetup;
+$('exclPrev').onchange = refreshSetup;
+$('testMode').onchange = refreshSetup;
 
 /* ================= PREMIOS ================= */
 $('btnAddPrize').onclick = addPrize;
@@ -495,7 +645,7 @@ $('prizeInput').onkeydown = e => { if (e.key==='Enter') addPrize(); };
 function addPrize(){
   const v = $('prizeInput').value.trim();
   if (!v) return;
-  prizes.push({name:v, winner:null});
+  prizes.push({name:v, winner:null, directo:false, socio:null});
   $('prizeInput').value = '';
   $('prizeInput').focus();
   renderPrizeConfig();
@@ -511,12 +661,27 @@ function renderPrizeConfig(){
   box.innerHTML = prizes.map((p,i) =>
     '<div class="prize-row"><span class="prize-num">Nº'+(i+1)+'</span>' +
     '<span class="prize-name">'+esc(p.name)+'</span>' +
-    '<button class="prize-del" onclick="delPrize('+i+')" title="Quitar">✕</button></div>'
+    '<button class="btn-dir'+(p.directo?' on':'')+'" onclick="toggleDirecto('+i+')" title="Este premio no se sortea: lo entregás vos a un socio, y se muestra así en pantalla">🎁 Entrega directa</button>' +
+    '<button class="prize-del" onclick="delPrize('+i+')" title="Quitar">✕</button>' +
+    (!p.directo ? '' : '<div class="dir-box">' + (p.socio
+      ? '<span class="dir-ok">Para: '+esc(p.socio.nombre)+'</span> <button class="btn-mini" onclick="elegirDirecto('+i+',-1)">Cambiar</button>'
+      : '<input type="text" placeholder="Buscar socio por nombre o tarjeta…" oninput="buscarDirecto('+i+',this.value)"><div class="dir-res" id="dirRes'+i+'"></div>') +
+      '<div class="hint">En el vivo aparece como “Entrega directa”, sin ruleta.</div></div>') +
+    '</div>'
   ).join('');
   $('prizeNote').innerHTML = prizes.length>1
     ? 'Se sortea <b>del último al primero</b>: empieza el <b>Nº'+prizes.length+'</b> y termina con el <b>Nº1</b> (el premio mayor).'
     : 'El <b>Nº1</b> es el premio mayor.';
 }
+function toggleDirecto(i){ prizes[i].directo = !prizes[i].directo; prizes[i].socio = null; renderPrizeConfig(); refreshSetup(); }
+function buscarDirecto(i, q){
+  q = q.trim().toLowerCase();
+  $('dirRes'+i).innerHTML = q.length < 2 ? '' : (socios.map((s,k)=>[s,k])
+    .filter(([s]) => s.nombre.toLowerCase().includes(q) || s.tarjeta.includes(q)).slice(0,6)
+    .map(([s,k]) => '<button onclick="elegirDirecto('+i+','+k+')">'+esc(s.nombre)+' · '+esc(s.tarjeta||'sin tarjeta')+'</button>').join('')
+    || '<div class="hint">' + (socios.length ? 'Sin resultados' : 'Primero cargá el Excel de socios') + '</div>');
+}
+function elegirDirecto(i, k){ prizes[i].socio = k<0 ? null : socios[k]; renderPrizeConfig(); refreshSetup(); }
 function delPrize(i){ prizes.splice(i,1); renderPrizeConfig(); refreshSetup(); }
 
 /* ================= URNA ================= */
@@ -526,10 +691,11 @@ function cuponesDe(s){
 }
 function pool(){
   const noRep = $('noRepeat').checked;
-  const ya = new Set(prizes.filter(p=>p.winner).map(p => p.winner.nombre + '|' + p.winner.tarjeta));
+  const ya = new Set(prizes.map(p => p.winner || (p.directo && p.socio)).filter(Boolean).map(clave));
+  const prev = excluidos();
   return socios
     .map(s => ({...s, cupones: cuponesDe(s)}))
-    .filter(s => s.cupones > 0 && !(noRep && ya.has(s.nombre + '|' + s.tarjeta)));
+    .filter(s => s.cupones > 0 && !prev.has(clave(s)) && !(noRep && ya.has(clave(s))));
 }
 
 function refreshSetup(){
@@ -539,11 +705,18 @@ function refreshSetup(){
   $('stPart').textContent = p.length;
   $('stCupones').textContent = total;
   $('stMax').textContent = p.length ? Math.max(...p.map(s=>s.cupones)) : 0;
-  const ok = socios.length>0 && prizes.length>0 && p.length>0;
+  const falta = prizes.some(x => x.directo && !x.socio);
+  const ok = socios.length>0 && prizes.length>0 && p.length>0 && !falta;
+  const prev = excluidos(), fuera = socios.filter(s => cuponesDe(s)>0 && prev.has(clave(s))).length;
+  $('exclHint').textContent = !historial.length ? 'Todavía no hay ganadores guardados.'
+    : fuera + (fuera===1 ? ' socio queda' : ' socios quedan') + ' fuera de la urna por haber ganado antes.';
+  $('testChip').classList.toggle('hidden', !$('testMode').checked);
+  renderHist();
   $('btnStart').disabled = !ok;
   $('startHint').textContent = !socios.length ? 'Cargá el Excel y agregá al menos un premio.'
     : !prizes.length ? 'Agregá al menos un premio.'
-    : !p.length ? 'Con esta configuración nadie entra en la urna. Bajá los puntos mínimos.'
+    : falta ? 'Elegí el socio del premio de entrega directa.'
+    : !p.length ? 'Con esta configuración nadie entra en la urna. Bajá los puntos mínimos o revisá los ganadores anteriores.'
     : '¡Todo listo! ' + p.length + ' socios · ' + total + ' cupones · ' + prizes.length + (prizes.length===1?' premio':' premios');
   renderTable();
 }
@@ -551,6 +724,7 @@ function refreshSetup(){
 /* ================= CAMBIO DE PANTALLA ================= */
 $('btnStart').onclick = () => {
   loadSounds();
+  sorteoId = ahora();
   prizes.forEach(p => p.winner = null);
   currentIdx = prizes.length - 1;     // empieza por el último premio
   lastWinner = null;
@@ -563,17 +737,20 @@ $('btnStart').onclick = () => {
 };
 $('btnBack').onclick = () => {
   if (rolling) return;
-  if (!prizes.some(p=>p.winner) || confirm('¿Volver a configuración? Se borran los ganadores de esta ronda.')){
+  if (!prizes.some(p=>p.winner) || confirm('¿Volver a configuración? ' + ($('testMode').checked ? 'Era una prueba: no se guardó ningún ganador.' : 'Los ganadores quedan guardados en el historial.'))){
     prizes.forEach(p => p.winner = null);
     $('screenShow').classList.add('hidden');
     $('screenSetup').classList.remove('hidden');
     $('btnBack').classList.add('hidden');
+    sorteoId = null;
     refreshSetup();
   }
 };
 $('btnRestart').onclick = () => {
   if (rolling) return;
-  if (confirm('¿Reiniciar el sorteo? Se borran todos los ganadores.')){
+  if (confirm('¿Anular este sorteo y empezar de nuevo? Los ganadores de esta ronda se borran también del historial.\n\nPara hacer OTRO sorteo, usá “Volver a configuración”.')){
+    historial = historial.filter(g => g.sorteo !== sorteoId); guardarHist();
+    lastWinner = null;
     prizes.forEach(p => p.winner = null);
     currentIdx = prizes.length - 1;
     resetStage('¡Arranca el sorteo!', 'Tocá el botón para girar la urna');
@@ -587,6 +764,8 @@ function resetStage(t, s){
   box.classList.remove('winner','rolling','suspense');
   $('reel').style.display='none';
   $('winnerTag').style.display='none';
+  const dir = currentIdx>=0 && prizes[currentIdx].directo;
+  if (dir){ t = '🎁 Entrega directa'; s = 'Este premio no se sortea: lo entrega Don Chiche'; }
   const nd = $('nameDisplay');
   nd.classList.remove('reveal');
   nd.style.display='block';
@@ -608,7 +787,7 @@ function updateShow(){
   const banner = $('prizeBanner');
   if (currentIdx >= 0){
     banner.classList.remove('done');
-    $('prizeEyebrow').textContent = '🏆 Sorteando · Premio Nº' + (currentIdx+1) + ' de ' + prizes.length;
+    $('prizeEyebrow').textContent = (prizes[currentIdx].directo ? '🎁 Entrega directa · Premio Nº' : '🏆 Sorteando · Premio Nº') + (currentIdx+1) + ' de ' + prizes.length;
     $('prizeName').textContent = prizes[currentIdx].name;
   } else {
     banner.classList.add('done');
@@ -616,7 +795,7 @@ function updateShow(){
     $('prizeName').innerHTML = '<div class="felicidades">🎉 ¡FELICITACIONES! 🎉</div>' +
       '<div class="final-winners">' + prizes.map((pr,i) =>
         '<div class="fw-row"><span class="fw-prize">Nº'+(i+1)+' · '+esc(pr.name)+'</span>' +
-        '<span class="fw-arrow">→</span><span class="fw-name">🏆 '+esc(pr.winner?pr.winner.nombre:'—')+'</span></div>'
+        '<span class="fw-arrow">→</span><span class="fw-name">🏆 '+esc(pr.winner?pr.winner.nombre:'—')+'</span>'+(pr.directo?'<span class="ya">entrega directa</span>':'')+'</div>'
       ).join('') + '</div>';
   }
 
@@ -627,12 +806,12 @@ function updateShow(){
     btn.textContent = '🏁 Sorteo completo';
     btn.disabled = true;
   } else if (lastWinner){
-    btn.textContent = currentIdx===0 ? '⭐ Sortear premio mayor' : '➡ Siguiente premio (Nº' + (currentIdx+1) + ')';
+    btn.textContent = currentIdx===0 ? '⭐ Ir al premio mayor' : '➡ Siguiente premio (Nº' + (currentIdx+1) + ')';
     btn.classList.add('next');
-    btn.disabled = rolling || !p.length;
+    btn.disabled = rolling || (!p.length && !prizes[currentIdx].directo);
   } else {
-    btn.textContent = '🎰 Sortear';
-    btn.disabled = rolling || !p.length;
+    btn.textContent = prizes[currentIdx].directo ? '🎁 Entregar premio' : '🎰 Sortear';
+    btn.disabled = rolling || (!p.length && !prizes[currentIdx].directo);
   }
   $('stageFoot').innerHTML = '<b>' + p.length + '</b> socios en la urna · <b>' + total + '</b> cupones en juego';
 
@@ -642,7 +821,7 @@ function updateShow(){
     const state = pr.winner ? 'done' : (i===currentIdx ? 'current' : 'pending');
     return '<div class="pt-row '+state+'"><span class="num">Nº'+(i+1)+'</span><div style="flex:1">' +
       '<div class="nm">'+esc(pr.name)+'</div>' +
-      (pr.winner ? '<div class="wn">🏆 '+esc(pr.winner.nombre)+'</div>' :
+      (pr.winner ? '<div class="wn">🏆 '+esc(pr.winner.nombre)+(pr.directo?' <span class="ya">entrega directa</span>':'')+'</div>' :
         (i===currentIdx ? '<div class="wn" style="color:var(--amarillo)">⏳ En juego ahora</div>' : '')) +
       '</div></div>';
   }).reverse().join('');
@@ -658,12 +837,11 @@ $('btnDraw').onclick = () => {
     updateShow();
     return;
   }
+  const pr = prizes[currentIdx];
+  if (pr.directo){ mostrarGanador({...pr.socio, cupones:0}, true); return; }
   const p = pool();
   if (!p.length) return;
-  const total = p.reduce((a,s)=>a+s.cupones,0);
-  let r = Math.random()*total, winner = p[p.length-1];
-  for (const s of p){ r -= s.cupones; if (r<=0){ winner = s; break; } }
-  animateDraw(p, winner);
+  animateDraw(p, elegirGanador(p));
 };
 
 /* ===== Sonido: ruleta real, redoble de tambor y ovación (mp3 incrustados) ===== */
@@ -719,19 +897,16 @@ function animateDraw(p, winner){
   $('winnerTag').style.display='none';
   sd.textContent = 'Mezclando ' + p.reduce((a,s)=>a+s.cupones,0).toLocaleString('es-AR') + ' cupones…';
 
-  const reduce = false;   // la ruleta gira siempre, ignorando "reducir movimiento" del sistema
-  if (reduce){ return reveal(); }
+  // la ruleta gira siempre, ignorando "reducir movimiento" del sistema
 
-  // Armar la tira: muchos nombres al azar (ponderados) y el ganador casi al final
-  const totalC = p.reduce((a,s)=>a+s.cupones,0);
-  const randName = () => {
-    let r = Math.random()*totalC;
-    for (const s of p){ r -= s.cupones; if (r<=0) return s.nombre; }
-    return p[p.length-1].nombre;
-  };
-  const N = 320, WIN = N - 3;                // ganador en la posición N-3
+  // Armar la tira: socios DISTINTOS mezclados al azar (cada uno pasa una vez antes
+  // de que alguno se repita) y el ganador, ya elegido, casi al final.
+  const N = 320, WIN = N - 3;
+  const otros = p.filter(s => clave(s) !== clave(winner)).map(s => s.nombre);
   const seq = [];
-  for (let i=0;i<N;i++) seq.push(i===WIN ? winner.nombre : randName());
+  while (seq.length < N) seq.push(...(otros.length ? mezclar(otros.slice()) : [winner.nombre]));
+  seq.length = N;
+  seq[WIN] = winner.nombre;
   strip.innerHTML = seq.map(n => '<div class="reel-item">'+esc(n)+'</div>').join('');
   reel.style.display='block';
 
@@ -779,26 +954,34 @@ function animateDraw(p, winner){
       strip.style.transform = 'translateY(' + (-yFinal) + 'px)';
       if (items[lastCenter]) items[lastCenter].classList.remove('center');
       if (items[WIN]) items[WIN].classList.add('center');
-      setTimeout(reveal, 1000);          // 1s clavado en el ganador y revela
+      setTimeout(() => mostrarGanador(winner, false), 1000);          // 1s clavado en el ganador y revela
       return;
     }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
 
-  function reveal(){
+function mostrarGanador(winner, directo){
+    const box=$('nameBox'), nd=$('nameDisplay'), sd=$('subDisplay'), reel=$('reel');
     stopDrum();
     playBuf('cymbal', 1);
     reel.style.display='none';
     nd.style.display='block';
     nd.textContent = winner.nombre;
     nd.classList.add('reveal');
-    $('winnerTag').style.display='block';
-    sd.innerHTML = '🎫 Tarjeta <b>' + esc(winner.tarjeta||'—') + '</b> · ' +
+    const tag = $('winnerTag');
+    tag.textContent = directo ? '🎁 Entrega directa de Don Chiche' : '🏆 ¡Ganador!';
+    tag.classList.toggle('directo', directo);
+    tag.style.display='block';
+    sd.innerHTML = directo
+      ? '🎫 Tarjeta <b>' + esc(winner.tarjeta||'—') + '</b> — recibe: <b>' + esc(prizes[currentIdx].name) + '</b>'
+      : '🎫 Tarjeta <b>' + esc(winner.tarjeta||'—') + '</b> · ' +
       winner.puntos.toLocaleString('es-AR') + ' puntos · <b>' + winner.cupones + '</b> ' +
       (winner.cupones===1?'cupón':'cupones') + ' — se lleva: <b>' + esc(prizes[currentIdx].name) + '</b>';
     box.classList.remove('rolling','suspense'); box.classList.add('winner');
     prizes[currentIdx].winner = winner;
+    anotarGanador(winner, currentIdx, directo);
     lastWinner = winner;
     const esMayor = currentIdx===0;
     cheer(esMayor);
@@ -806,7 +989,6 @@ function animateDraw(p, winner){
     currentIdx--;
     rolling = false;
     updateShow();
-  }
 }
 
 function fiesta(grande){
@@ -827,17 +1009,19 @@ $('search').oninput = renderTable;
 function renderTable(){
   const tb = $('ptable');
   if (!socios.length){ tb.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--gris)">Sin datos todavía</td></tr>'; return; }
-  const q = $('search').value.trim().toLowerCase();
+  const q = $('search').value.trim().toLowerCase(), prev = excluidos();
   const list = socios
     .map(s => ({...s, cupones: cuponesDe(s)}))
     .filter(s => !q || s.nombre.toLowerCase().includes(q) || s.tarjeta.includes(q))
     .sort((a,b) => b.cupones - a.cupones || b.puntos - a.puntos)
     .slice(0,400);
   tb.innerHTML = list.map(s =>
-    '<tr class="'+(s.cupones?'':'zero')+'"><td>'+esc(s.nombre)+'</td><td>'+esc(s.tarjeta)+'</td>' +
+    '<tr class="'+(s.cupones && !prev.has(clave(s))?'':'zero')+'"><td>'+esc(s.nombre)+(prev.has(clave(s))?' <span class="ya">YA GANÓ</span>':'')+'</td><td>'+esc(s.tarjeta)+'</td>' +
     '<td>'+s.puntos.toLocaleString('es-AR')+'</td><td class="cup">'+(s.cupones||'—')+'</td></tr>'
   ).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--gris)">Sin resultados</td></tr>';
 }
+renderHist();
+refreshSetup();
 </script>
 </body>
 </html>
